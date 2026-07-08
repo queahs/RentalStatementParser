@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Rental Statement Parser</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root{
+    --ink:#1c2b24;
+    --paper:#12201a;
+    --panel:#ffffff;
+    --line:#d9d4c6;
+    --moss:#3f5d47;
+    --moss-dark:#2c4232;
+    --clay:#a8582f;
+    --amber:#c98a2c;
+    --danger:#9c3b2e;
+    --muted:#7a7768;
+    --paper-ink:#eef3ec;
+    --mono: "IBM Plex Mono","SFMono-Regular",Consolas,monospace;
+    --serif: "Source Serif 4","Georgia",serif;
+    --sans: "Inter","Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:14px;
+    line-height:1.45;
+    padding:28px 32px 64px;
+  }
+  .wrap{max-width:1180px;margin:0 auto;}
+  header{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    border-bottom:2px solid var(--paper-ink);
+    padding-bottom:14px;
+    margin-bottom:22px;
+    flex-wrap:wrap;
+    gap:10px;
+    color: var(--paper-ink);
+  }
+  header h1{
+    font-family:var(--serif);
+    font-weight:600;
+    font-size:26px;
+    margin:0;
+    letter-spacing:-0.01em;
+  }
+  header .tag{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    color:#9fb3a6;
+  }
+  .codes{
+    font-family:var(--mono);
+    font-size:11px;
+    color:var(--muted);
+    text-align:right;
+    line-height:1.6;
+  }
+  .drop{
+    border:2px dashed var(--line);
+    border-radius:4px;
+    background:var(--panel);
+    padding:34px 20px;
+    text-align:center;
+    cursor:pointer;
+    transition:border-color .15s, background .15s;
+  }
+  .drop.drag{border-color:var(--moss); background:#eef2ec;}
+  .drop h2{
+    font-family:var(--serif);
+    font-size:18px;
+    margin:0 0 6px;
+    font-weight:600;
+  }
+  .drop p{margin:0; color:var(--muted); font-size:12.5px;}
+  .drop input{display:none;}
+  #fileList{
+    margin-top:14px;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+  }
+  .fileRow{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:3px;
+    padding:8px 12px;
+    font-size:12.5px;
+  }
+  .fileRow .fname{font-family:var(--mono); font-size:11.5px;}
+  .fileRow .meta{color:var(--muted);}
+  .fileRow .status{font-weight:600;}
+  .status.ok{color:var(--moss);}
+  .status.warn{color:var(--amber);}
+  .status.err{color:var(--danger);}
+  .fileRow button{
+    border:none;background:none;color:var(--danger);cursor:pointer;
+    font-size:11px; text-decoration:underline; font-family:var(--sans);
+  }
+
+  section.panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:4px;
+    margin-top:22px;
+    overflow:hidden;
+  }
+  .panelHead{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:12px 16px;
+    border-bottom:1px solid var(--line);
+    background:#efece2;
+  }
+  .panelHead h2{
+    font-family:var(--serif);
+    font-size:16px;
+    margin:0;
+    font-weight:600;
+  }
+  .btn{
+    font-family:var(--sans);
+    font-size:12.5px;
+    font-weight:600;
+    padding:8px 14px;
+    border-radius:3px;
+    border:1px solid var(--moss-dark);
+    background:var(--moss);
+    color:#fff;
+    cursor:pointer;
+  }
+  .btn.secondary{
+    background:var(--panel);
+    color:var(--ink);
+    border:1px solid var(--line);
+  }
+  .btn.small{padding:5px 10px; font-size:11.5px;}
+  .btn:disabled{opacity:.4; cursor:not-allowed;}
+  .toolbar{display:flex; gap:8px; flex-wrap:wrap;}
+
+  table{width:100%; border-collapse:collapse; font-size:12.5px;}
+  thead th{
+    text-align:left;
+    font-family:var(--mono);
+    font-size:10.5px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--muted);
+    padding:8px 10px;
+    border-bottom:1px solid var(--line);
+    white-space:nowrap;
+  }
+  tbody td{
+    padding:5px 10px;
+    border-bottom:1px solid #ece9dd;
+    vertical-align:middle;
+  }
+  tbody tr.excluded{opacity:.4;}
+  tbody tr.flag td{background:#fbf1e2;}
+  td input[type=text], td input[type=number], td select{
+    width:100%;
+    border:1px solid transparent;
+    background:transparent;
+    font-family:var(--sans);
+    font-size:12.5px;
+    padding:4px 5px;
+    border-radius:2px;
+  }
+  td input[type=text]:hover, td input[type=number]:hover, td select:hover{border-color:var(--line);}
+  td input[type=text]:focus, td input[type=number]:focus, td select:focus{
+    border-color:var(--moss); outline:none; background:#fff;
+  }
+  td.amount input{text-align:right; font-family:var(--mono);}
+  td.income{color:var(--moss-dark);}
+  td.expense{color:var(--danger);}
+  .code-select{font-family:var(--mono); font-size:11.5px;}
+  .srcTag{
+    font-family:var(--mono);
+    font-size:9.5px;
+    color:var(--muted);
+    display:block;
+    margin-top:2px;
+  }
+  tfoot td{
+    padding:10px;
+    font-family:var(--mono);
+    font-size:11.5px;
+    border-top:2px solid var(--ink);
+    font-weight:600;
+  }
+  .empty{
+    padding:36px 16px;
+    text-align:center;
+    color:var(--muted);
+    font-size:13px;
+  }
+  .summaryGrid{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+    gap:1px;
+    background:var(--line);
+    border-top:1px solid var(--line);
+  }
+  .summaryCell{
+    background:var(--panel);
+    padding:10px 14px;
+  }
+  .summaryCell .code{
+    font-family:var(--mono);
+    font-size:10px;
+    color:var(--muted);
+    text-transform:uppercase;
+  }
+  .summaryCell .val{
+    font-family:var(--mono);
+    font-size:15px;
+    font-weight:600;
+    margin-top:2px;
+  }
+  .exportBar{
+    padding:14px 16px;
+    border-top:1px solid var(--line);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+    background:#efece2;
+  }
+  .exportBar label{font-size:11.5px; color:var(--muted); display:block; margin-bottom:2px;}
+  .exportBar input{
+    font-family:var(--mono);
+    font-size:12px;
+    padding:6px 8px;
+    border:1px solid var(--line);
+    border-radius:3px;
+    background:#fff;
+    min-width:260px;
+  }
+  .assumptions{
+    font-size:11.5px;
+    color:#9fb3a6;
+    margin-top:10px;
+    line-height:1.6;
+  }
+  .assumptions summary{cursor:pointer; font-weight:600; color:var(--paper-ink);}
+  .checkcol{width:26px; text-align:center;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>Rental Statement Parser</h1>
+      <div class="tag">Managing agent statements · nominal code allocation · bank import CSV</div>
+    </div>
+    <div class="codes" style="display:none;">
+      150 Rental income received<br>
+      470 Property expenses – general · 471 Rates, insurance &amp; ground rent<br>
+      472 Repairs &amp; maintenance · 473 Legal, management &amp; professional fees<br>
+      474 Replacement of domestic items · 475/476 Mortgage interest (res./comm.)
+    </div>
+  </header>
+
+  <div class="drop" id="drop">
+    <h2>Drop landlord statement / invoice PDFs here</h2>
+    <p>or click to browse — you can add files from several months in one go</p>
+    <input type="file" id="fileInput" accept="application/pdf" multiple>
+  </div>
+  <div id="fileList"></div>
+
+  <section class="panel">
+    <div class="panelHead">
+      <h2>Transactions</h2>
+      <div class="toolbar">
+        <button class="btn secondary small" id="addRowBtn">+ Add row</button>
+        <button class="btn secondary small" id="clearAllBtn">Clear all</button>
+      </div>
+    </div>
+    <div id="tableHost">
+      <div class="empty">No files parsed yet. Drop statements above to begin.</div>
+    </div>
+    <div class="summaryGrid" id="summaryGrid" style="display:none;"></div>
+    <div class="exportBar">
+      <div>
+        <label for="fnameOut">Xero bank import filename</label>
+        <input type="text" id="fnameOut" value="">
+      </div>
+      <button class="btn" id="exportBtn" disabled>Download Xero Bank Import CSV</button>
+    </div>
+  </section>
+
+  <details class="assumptions">
+    <summary>How this tool reads and codes each line</summary>
+    <div style="margin-top:8px;">
+      Rent income lines are coded 150 at their full gross value. "Payment to Landlord" and opening/closing balance
+      lines are never brought in, since they're just the net transfer to your account rather than a P&amp;L item.
+      Everything else is guessed from its wording — management/compliance/reporting fees and legal costs to 473,
+      repairs/handyman/PAT/fire-risk work to 472, new/replacement items (e.g. "new oven") to 474, service charge,
+      ground rent, rates and insurance invoices to 471, and anything unrecognised is flagged in amber under 470
+      for you to re-code. Every code, payee, description and amount is editable before export — check the amber
+      rows and the "unread lines" note under each file before downloading. Amounts are exported as VAT-inclusive
+      figures with TaxType "No VAT", income positive and expenditure negative, dated to match the statement.
+    </div>
+  </details>
+
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+const ACCOUNTS = [
+  ["150","150 Rental income"],
+  ["470","470 Property expenses - general"],
+  ["471","471 Rates, insurance, ground rent"],
+  ["472","472 Repairs & maintenance"],
+  ["473","473 Legal, management & professional"],
+  ["474","474 Replacement of domestic items"],
+  ["475","475 Mortgage interest - residential"],
+  ["476","476 Mortgage interest - commercial"],
+];
+const ACCOUNT_LABEL = Object.fromEntries(ACCOUNTS);
+
+let rows = [];        // {id, date, description, payee, reference, amount, code, include, flagged, source}
+let files = [];       // {name, status, note}
+let rowSeq = 1;
+let seenKeys = new Set();
+let clientName = "";
+let latestDate = null; // {d,m,y}
+
+function uid(){ return "r" + (rowSeq++); }
+
+function parseUKDate(str){
+  // dd/mm/yyyy or dd-mm-yyyy
+  let m = str.match(/(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
+  if(m) return {d:+m[1], mo:+m[2], y:+m[3], iso:`${m[3]}-${m[2]}-${m[1]}`, uk:`${m[1]}/${m[2]}/${m[3]}`};
+  // "30 Jun 2026"
+  m = str.match(/(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+(\d{4})/i);
+  if(m){
+    const months = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+    const mo = months[m[2].slice(0,3).toLowerCase()];
+    const d = m[1].padStart(2,"0"), mm = String(mo).padStart(2,"0");
+    return {d:+m[1], mo, y:+m[3], iso:`${m[3]}-${mm}-${d}`, uk:`${d}/${mm}/${m[3]}`};
+  }
+  return null;
+}
+
+function trackLatest(dateObj){
+  if(!dateObj) return;
+  if(!latestDate || dateObj.iso > latestDate.iso) latestDate = dateObj;
+}
+
+function money(str){
+  return parseFloat(String(str).replace(/[£,]/g,""));
+}
+
+function categorize(desc){
+  const d = desc.toLowerCase();
+  if(/rent from|rental income|rent in advance|rent for period|rent receipt|rent ongoing/.test(d)) return {code:"150", flagged:false};
+  if(/mortgage interest/.test(d)){
+    if(/commercial/.test(d)) return {code:"476", flagged:false};
+    return {code:"475", flagged:false};
+  }
+  if(/pat test|fire risk|handyman|repair|maintenance|plumb|electric|call.?out|inspection|quoted works|sewage|picote|drain|key stuck|replacement lock/.test(d))
+    return {code:"472", flagged:false};
+  if(/new oven|white goods|domestic item/.test(d)) return {code:"474", flagged:false};
+  if(/letting fee instalment/.test(d)) return {code:"473", flagged:true};
+  if(/management fee|compliance service fee|income (and|&) expenditure (report|statement)|legal|professional fee|admin(istration)? fee|letting agent fee|tenancy rent review service fee/.test(d))
+    return {code:"473", flagged:false};
+  if(/service charge|s\/charge|ground rent|insurance|building insurance|rates|balancing/.test(d))
+    return {code:"471", flagged:false};
+  return {code:"470", flagged:true};
+}
+
+function payeeFor(desc, fallback){
+  const m = desc.match(/Invoice from ([^:]+):/i);
+  if(m) return m[1].trim();
+  return fallback || "";
+}
+
+function dedupeKey(iso, desc, amt){
+  return iso + "|" + desc.replace(/\s+/g,' ').trim().toLowerCase() + "|" + amt.toFixed(2);
+}
+
+function addRow(r){
+  const key = dedupeKey(r.dateIso, r.description, r.amount);
+  if(seenKeys.has(key)) return false;
+  seenKeys.add(key);
+  rows.push(Object.assign({id:uid(), include:true}, r));
+  return true;
+}
+
+// ---------- PDF text extraction, grouped into lines by Y position ----------
+async function extractLines(arrayBuffer){
+  const pdf = await pdfjsLib.getDocument({data:arrayBuffer}).promise;
+  const lines = [];
+  for(let p=1; p<=pdf.numPages; p++){
+    const page = await pdf.getPage(p);
+    const viewport = page.getViewport({scale:1});
+    const content = await page.getTextContent();
+    const byY = new Map();
+    content.items.forEach(it=>{
+      // Some statements draw their tables rotated relative to the page (the
+      // content stream is sideways and a page /Rotate flag straightens it for
+      // display). Transform through the viewport so grouping reflects what's
+      // actually seen on screen, not raw unrotated PDF coordinates.
+      const m = pdfjsLib.Util.transform(viewport.transform, it.transform);
+      const x = m[4], y = m[5];
+      const endM = pdfjsLib.Util.transform(viewport.transform, [it.transform[0],it.transform[1],it.transform[2],it.transform[3], it.transform[4]+(it.width||0), it.transform[5]]);
+      const w = Math.abs(endM[4]-x);
+      const yr = Math.round(y);
+      if(!byY.has(yr)) byY.set(yr, []);
+      byY.get(yr).push({str:it.str, x, w});
+    });
+    const ys = Array.from(byY.keys()).sort((a,b)=>a-b); // viewport y grows downward: ascending = top to bottom
+    ys.forEach(y=>{
+      const items = byY.get(y).sort((a,b)=>a.x-b.x);
+      // Some statement PDFs render each word as several separate text fragments
+      // (e.g. "Rent" as "R" + "ent"). Joining every fragment with a forced space
+      // mangles words like "Rent from" into "R ent from" and breaks keyword
+      // matching. Instead, only insert a space where there's a real visual gap
+      // between fragments, based on their actual position on the page.
+      let text = "";
+      let cursorEnd = null;
+      items.forEach(it=>{
+        if(cursorEnd !== null){
+          const gap = it.x - cursorEnd;
+          const prevEndsWithSpace = /\s$/.test(text);
+          const thisStartsWithSpace = /^\s/.test(it.str);
+          if(gap > 1.5 && !prevEndsWithSpace && !thisStartsWithSpace){
+            text += " ";
+          }
+        }
+        text += it.str;
+        cursorEnd = it.x + it.w;
+      });
+      text = text.replace(/\s+/g," ").trim();
+      if(text) lines.push(text);
+    });
+  }
+  return lines;
+}
+
+// ---------- Statement-format parser (Landlord Statement to ...) ----------
+function parseStatement(lines, filename){
+  const full = lines.join("\n");
+  const isStatement = /Landlord Statement/i.test(full) && /Net VAT Gross/i.test(full);
+  if(!isStatement) return null;
+
+  const refM = full.match(/Reference:\s*(\S+)/);
+  const stmtNoM = full.match(/Statement Number:\s*(\S+)/);
+  const dateM = full.match(/^Date:\s*(\d{2}\/\d{2}\/\d{4})/m);
+  const stmtDate = dateM ? parseUKDate(dateM[1]) : null;
+  if(!clientName) clientName = guessClientName(lines);
+
+  const reference = stmtNoM ? "Stmt " + stmtNoM[1] : (refM ? refM[1] : "");
+
+  // walk lines, track section
+  let section = null;
+  let added = 0, skippedInvoiceOrPending = false;
+  const lineRe = /^(\d{2}\/\d{2}\/\d{4})\s+(.+?)\s+£?([\d,]+\.\d{2})\s+£?([\d,]+\.\d{2})\s+£?([\d,]+\.\d{2})$/;
+
+  for(const raw of lines){
+    const line = raw.trim();
+    if(/^Income$/i.test(line)){ section="income"; continue; }
+    if(/^Expenditure$/i.test(line)){ section="expenditure"; continue; }
+    if(/^Landlord Payments$/i.test(line)){ section="payments"; continue; }
+    if(/^Subtotal/i.test(line)){ continue; }
+    if(/^Invoices$/i.test(line)){ section="invoices"; continue; }
+    if(/^Pending Works Orders/i.test(line)){ section="pending"; continue; }
+    if(/^Opening Balance/i.test(line) || /^Closing Balance/i.test(line) || /^Reserve Funds Held/i.test(line)) continue;
+    if(section === "payments" || section === "invoices" || section === "pending") continue;
+    if(section !== "income" && section !== "expenditure") continue;
+
+    const m = line.match(lineRe);
+    if(!m) continue;
+    const dateObj = parseUKDate(m[1]);
+    const desc = m[2].trim();
+    const gross = money(m[5]);
+    if(!dateObj || isNaN(gross)) continue;
+
+    trackLatest(dateObj);
+    const cat = categorize(desc);
+    const amount = section === "income" ? Math.abs(gross) : -Math.abs(gross);
+    const ok = addRow({
+      dateIso: dateObj.iso,
+      date: dateObj.uk,
+      description: desc,
+      payee: payeeFor(desc, section==="income" ? "" : agentNameGuess(full)),
+      reference,
+      amount,
+      code: cat.code,
+      flagged: cat.flagged,
+      source: filename
+    });
+    if(ok) added++;
+  }
+  return {type:"statement", added, stmtDate, reference};
+}
+
+function guessClientName(lines){
+  const skipRe = /^(Date:|Reference:|Statement Number:|Your Ref:|Invoice No\.?:|In accordance|Our Ref:|Statement Date:|Landlord Statement$|STATEMENT\/INVOICE$|Invoice$|Payment Breakdown$|FFF\s|Property Ref:)/i;
+  for(const l of lines.slice(0,8)){
+    if(skipRe.test(l.trim())) continue;
+    if(l.trim()) return l.trim();
+  }
+  return "";
+}
+
+function agentNameGuess(fullText){
+  const m = fullText.match(/Account Name:\s*(.+)/);
+  return m ? m[1].trim() : "";
+}
+
+// ---------- Hamptons-style running ledger (Money In / Money Out / Balance) ----------
+function parseHamptonsLedger(lines, filename){
+  const full = lines.join("\n");
+  if(!(/Landlord Statement/i.test(full) && /Money In/i.test(full))) return null; // distinguish from the Net/VAT/Gross format
+  if(!clientName) clientName = guessClientName(lines);
+  const refM = full.match(/Your Ref:\s*(.+)/);
+  const property = refM ? refM[1].trim() : "";
+  const ourRefM = full.match(/Our Ref:\s*(\S+)/);
+  const reference = property || (ourRefM ? ourRefM[1] : "");
+
+  const startIdx = lines.findIndex(l=>/Detailed Transaction Breakdown/i.test(l));
+  let endIdx = lines.findIndex(l=>/Future Invoices to be paid/i.test(l));
+  if(endIdx === -1) endIdx = lines.length;
+  if(startIdx === -1) return null;
+  const zone = lines.slice(startIdx+1, endIdx);
+
+  // In this layout each transaction's description sits on its own line, followed
+  // by a separate line with the date and the two running-total amounts. We pair
+  // a description with the very next date+amount line that follows it.
+  const numRe = /^(?:(\d{2}\/\d{2}\/\d{4})\s+)?([\d,]+\.\d{2})\s+([\d,]+\.\d{2})$/;
+  let pendingDesc = null, added = 0;
+  for(const raw of zone){
+    const line = raw.trim();
+    if(/^Date Description Money In/i.test(line)) continue;
+    const m = line.match(numRe);
+    if(m){
+      const dateStr = m[1];
+      const amt = money(m[2]);
+      if(dateStr && pendingDesc){
+        const dateObj = parseUKDate(dateStr);
+        if(dateObj && !isNaN(amt)){
+          const desc = pendingDesc;
+          const excluded = /payment to landlord|opening balance|closing balance/i.test(desc);
+          if(!excluded){
+            trackLatest(dateObj);
+            const cat = categorize(desc);
+            const amount = cat.code === "150" ? Math.abs(amt) : -Math.abs(amt);
+            const ok = addRow({dateIso:dateObj.iso, date:dateObj.uk, description:desc, payee:"", reference, amount, code:cat.code, flagged:cat.flagged, source:filename});
+            if(ok) added++;
+          }
+        }
+      }
+      pendingDesc = null;
+    } else {
+      if(line.startsWith("£")) continue; // stray wrapped fragment of a previous description, discard
+      if(!pendingDesc) pendingDesc = line;
+      else pendingDesc += " " + line;
+    }
+  }
+  return {type:"hamptons", added};
+}
+
+// ---------- Connells-style combined STATEMENT/INVOICE ----------
+function parseAgencyFeeStatement(lines, filename){
+  const full = lines.join("\n");
+  if(!/STATEMENT\/INVOICE/i.test(full)) return null;
+  if(!clientName) clientName = guessClientName(lines);
+  const refM = full.match(/Reference:\s*(\S+)/i);
+  const docReference = refM ? refM[1] : "";
+
+  let inTable = false, pendingDate = null, justCompletedRow = false, added = 0;
+  const rowRe = /^(\d{2}\/\d{2}\/\d{4})\s+(.+?)\s+([\d,]+\.\d{2})$/;
+  const bareDateRe = /^(\d{2}\/\d{2}\/\d{4})$/;
+  const excludeRe = /balance brought forward|balance carried forward|^totals?\b/i;
+
+  for(const raw of lines){
+    const line = raw.trim();
+    // The "FEE INVOICE" block below restates fees already in the main table with
+    // VAT added back in - skip it entirely to avoid double-counting.
+    if(/^Date Property Tenancy Description/i.test(line)){ inTable=true; pendingDate=null; justCompletedRow=false; continue; }
+    if(/^FEE INVOICE/i.test(line)){ inTable=false; continue; }
+    if(!inTable) continue;
+    if(/^Money In|^£ £$|^£$/i.test(line)) continue;
+    if(excludeRe.test(line)){ justCompletedRow=false; pendingDate=null; continue; }
+
+    const m = line.match(rowRe);
+    if(m){
+      const dateObj = parseUKDate(m[1]);
+      let rest = m[2].trim();
+      const amt = money(m[3]);
+      const propM = rest.match(/^([^,]+),/);
+      const property = propM ? propM[1].trim() : "";
+      // Strip the leading property/tenancy preamble, which always ends in
+      // "<tenancy start year> to " before the real transaction description.
+      const toMatches = [...rest.matchAll(/\d{4}\s+to\s+/gi)];
+      let desc = rest;
+      if(toMatches.length){
+        const last = toMatches[toMatches.length-1];
+        desc = rest.slice(last.index + last[0].length).trim();
+      }
+      if(dateObj && !isNaN(amt) && desc){
+        trackLatest(dateObj);
+        const cat = categorize(desc);
+        const amount = cat.code === "150" ? Math.abs(amt) : -Math.abs(amt);
+        const ok = addRow({dateIso:dateObj.iso, date:dateObj.uk, description:desc, payee:"", reference: property || docReference, amount, code:cat.code, flagged:cat.flagged, source:filename});
+        if(ok) added++;
+      }
+      justCompletedRow = true; pendingDate = null;
+      continue;
+    }
+    if(bareDateRe.test(line)){
+      // A bare date right after a completed row is a wrapped tenancy end-date,
+      // not a new transaction date - discard it. Otherwise it's a lead-in date
+      // for an upcoming row that has no leading date of its own (e.g. "Payment
+      // made to Owner").
+      if(justCompletedRow){ justCompletedRow=false; }
+      else { pendingDate = line; }
+      continue;
+    }
+    const m2 = line.match(/^(.+?)\s+([\d,]+\.\d{2})$/);
+    if(m2 && pendingDate){
+      const dateObj = parseUKDate(pendingDate);
+      const desc = m2[1].trim();
+      const amt = money(m2[2]);
+      if(dateObj && !isNaN(amt) && !/payment made to owner/i.test(desc)){
+        trackLatest(dateObj);
+        const cat = categorize(desc);
+        const amount = cat.code==="150" ? Math.abs(amt) : -Math.abs(amt);
+        const ok = addRow({dateIso:dateObj.iso, date:dateObj.uk, description:desc, payee:"", reference:docReference, amount, code:cat.code, flagged:cat.flagged, source:filename});
+        if(ok) added++;
+      }
+      pendingDate = null; justCompletedRow = true;
+      continue;
+    }
+    justCompletedRow = false;
+  }
+  return {type:"connells", added};
+}
+
+// ---------- Dexters-style "Payment Breakdown" payout notice ----------
+function parseDextersPayout(lines, filename){
+  const full = lines.join("\n");
+  if(!/Payment Breakdown/i.test(full) || !/Income\s+Deductions/i.test(full)) return null;
+  if(!clientName) clientName = guessClientName(lines);
+
+  const propLine = lines.find(l=>/^FFF\s+\S+,/i.test(l));
+  const propM = propLine ? propLine.match(/^FFF\s+\S+,\s*(.+)$/i) : null;
+  const reference = propM ? propM[1].trim() : "";
+
+  const stmtDateM = full.match(/Statement Date:\s*(\d{2}\/\d{2}\/\d{4})/i);
+  const periodM = full.match(/(\d{2}\/\d{2}\/\d{4})\s+to\s+(\d{2}\/\d{2}\/\d{4})/i);
+  const incomeM = full.match(/Income total:\s*£([\d,]+\.\d{2})/i);
+
+  let added = 0;
+  const dateForIncome = periodM ? parseUKDate(periodM[1]) : (stmtDateM ? parseUKDate(stmtDateM[1]) : null);
+  if(dateForIncome && incomeM){
+    trackLatest(dateForIncome);
+    const amt = money(incomeM[1]);
+    const desc = "Rent" + (periodM ? " "+periodM[1]+" to "+periodM[2] : "");
+    const ok = addRow({dateIso:dateForIncome.iso, date:dateForIncome.uk, description:desc, payee:"", reference, amount:Math.abs(amt), code:"150", flagged:false, source:filename});
+    if(ok) added++;
+  }
+
+  const feeLine = lines.find(l=>/^\d{2}-\d{2}-\d{4}\s+\S+\s+.+£[\d,]+\.\d{2}\s+£[\d,]+\.\d{2}\s+£[\d,]+\.\d{2}$/.test(l));
+  if(feeLine){
+    const m = feeLine.match(/^(\d{2}-\d{2}-\d{4})\s+(\S+)\s+(.+?)\s+£([\d,]+\.\d{2})\s+£([\d,]+\.\d{2})\s+£([\d,]+\.\d{2})$/);
+    if(m){
+      const feeDate = parseUKDate(m[1]);
+      const desc = m[3].replace(/\s+[\d\s]{5,}$/,'').trim(); // strip trailing VAT reg digits
+      const feeAmt = money(m[6]);
+      if(feeDate && !isNaN(feeAmt)){
+        trackLatest(feeDate);
+        const cat = categorize(desc);
+        const ok = addRow({dateIso:feeDate.iso, date:feeDate.uk, description:desc, payee:"Dexters London Limited", reference, amount:-Math.abs(feeAmt), code:cat.code, flagged:cat.flagged, source:filename});
+        if(ok) added++;
+      }
+    }
+  }
+  return {type:"dexters", added};
+}
+
+// ---------- Generic invoice parser (e.g. service charge demands) ----------
+function parseInvoice(lines, filename){
+  const full = lines.join("\n");
+  const isInvoice = /^Invoice$/im.test(full) || /Invoice No[:.]/i.test(full);
+  if(!isInvoice) return null;
+
+  if(!clientName) clientName = guessClientName(lines);
+  const invNoM = full.match(/Invoice No\.?:?\s*(\S+)/i) || full.match(/Invoice\s+No\s+(\S+)/i);
+  const reference = invNoM ? "Inv " + invNoM[1] : "Invoice";
+
+  // vendor / payee: look for "payable to:" or "pay directly into the following account name:"
+  let payee = "";
+  const payTo = full.match(/payable to:\s*([^\n]+)/i) || full.match(/account name:\s*([^\n]+?)(?:\s+re:|\n|$)/i);
+  if(payTo) payee = payTo[1].trim();
+
+  const dateRowRe = /^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s+(.+?)\s+([\d,]+\.\d{2})$/;
+  let added = 0;
+  let sawDatedRow = false;
+
+  for(const raw of lines){
+    const line = raw.trim();
+    const m = line.match(dateRowRe);
+    if(m){
+      sawDatedRow = true;
+      const toDate = parseUKDate(m[2]);
+      const desc = m[3].trim();
+      const amt = money(m[4]);
+      if(!toDate || isNaN(amt)) continue;
+      trackLatest(toDate);
+      const cat = categorize(desc);
+      const ok = addRow({
+        dateIso: toDate.iso, date: toDate.uk, description: desc,
+        payee, reference, amount: -Math.abs(amt),
+        code: cat.code, flagged: cat.flagged, source: filename
+      });
+      if(ok) added++;
+    }
+  }
+
+  // Fallback: if no dated line items were found, use the invoice's Total Due as one line
+  if(!sawDatedRow){
+    const dateM = full.match(/^Date:\s*(.+)$/m);
+    const invDate = dateM ? parseUKDate(dateM[1].trim()) : null;
+    const totalM = full.match(/Total Due:?\s*£?([\d,]+\.\d{2})/i);
+    if(invDate && totalM){
+      trackLatest(invDate);
+      const amt = money(totalM[1]);
+      const descM = full.match(/Re:\s*(.+)/i);
+      const desc = "Invoice " + (invNoM ? invNoM[1] : "") + (descM ? " - " + descM[1].trim() : "");
+      const cat = categorize(desc + " service charge");
+      const ok = addRow({
+        dateIso: invDate.iso, date: invDate.uk, description: desc.trim(),
+        payee, reference, amount: -Math.abs(amt),
+        code: cat.code, flagged: true, source: filename
+      });
+      if(ok) added++;
+    }
+  }
+  return {type:"invoice", added};
+}
+
+// ---------- File handling ----------
+async function handleFiles(fileListObj){
+  for(const file of Array.from(fileListObj)){
+    if(!/pdf$/i.test(file.name)){ continue; }
+    const entry = {name:file.name, status:"…parsing", note:""};
+    files.push(entry);
+    renderFileList();
+    try{
+      const buf = await file.arrayBuffer();
+      const lines = await extractLines(buf);
+      let result = parseStatement(lines, file.name);
+      if(!result) result = parseHamptonsLedger(lines, file.name);
+      if(!result) result = parseAgencyFeeStatement(lines, file.name);
+      if(!result) result = parseDextersPayout(lines, file.name);
+      if(!result) result = parseInvoice(lines, file.name);
+      if(!result){
+        entry.status = "err"; entry.note = "Unrecognised layout — not added";
+      } else if(result.added === 0){
+        entry.status = "warn"; entry.note = "Recognised but no new lines (duplicate or nothing to code)";
+      } else {
+        entry.status = "ok"; entry.note = `${result.added} line(s) added`;
+      }
+    }catch(e){
+      entry.status = "err"; entry.note = "Could not read file: " + e.message;
+    }
+    renderFileList();
+  }
+  renderTable();
+  updateFilename();
+}
+
+function renderFileList(){
+  const host = document.getElementById("fileList");
+  host.innerHTML = "";
+  files.forEach((f, idx)=>{
+    const row = document.createElement("div");
+    row.className = "fileRow";
+    const statusClass = f.status === "ok" ? "ok" : f.status === "warn" ? "warn" : f.status === "err" ? "err" : "";
+    row.innerHTML = `
+      <span class="fname">${escapeHtml(f.name)}</span>
+      <span class="meta">${escapeHtml(f.note)}</span>
+      <span class="status ${statusClass}">${f.status === "…parsing" ? "…" : f.status.toUpperCase()}</span>
+      <button data-idx="${idx}">remove</button>
+    `;
+    host.appendChild(row);
+  });
+  host.querySelectorAll("button[data-idx]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const idx = +btn.dataset.idx;
+      const removed = files[idx];
+      files.splice(idx,1);
+      if(removed) rows = rows.filter(r=>r.source !== removed.name);
+      renderFileList();
+      renderTable();
+      updateFilename();
+    });
+  });
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+// ---------- Table rendering ----------
+function renderTable(){
+  const host = document.getElementById("tableHost");
+  const summaryGrid = document.getElementById("summaryGrid");
+  const exportBtn = document.getElementById("exportBtn");
+
+  if(rows.length === 0){
+    host.innerHTML = `<div class="empty">No files parsed yet. Drop statements above to begin.</div>`;
+    summaryGrid.style.display = "none";
+    exportBtn.disabled = true;
+    return;
+  }
+
+  rows.sort((a,b)=> a.dateIso.localeCompare(b.dateIso));
+
+  let html = `<table><thead><tr>
+    <th class="checkcol">✓</th>
+    <th>Date</th><th>Description</th><th>Payee</th><th>Reference</th>
+    <th>Nominal code</th><th style="text-align:right;">Amount (£)</th>
+  </tr></thead><tbody>`;
+
+  rows.forEach(r=>{
+    const cls = [];
+    if(!r.include) cls.push("excluded");
+    if(r.flagged) cls.push("flag");
+    html += `<tr data-id="${r.id}" class="${cls.join(' ')}">
+      <td class="checkcol"><input type="checkbox" class="f-include" ${r.include?"checked":""}></td>
+      <td><input type="text" class="f-date" value="${r.date}" style="width:90px;"></td>
+      <td><input type="text" class="f-desc" value="${escapeHtml(r.description)}">
+        <span class="srcTag">${escapeHtml(r.source)}</span></td>
+      <td><input type="text" class="f-payee" value="${escapeHtml(r.payee)}" style="width:140px;"></td>
+      <td><input type="text" class="f-ref" value="${escapeHtml(r.reference)}" style="width:80px;"></td>
+      <td><select class="f-code code-select">
+        ${ACCOUNTS.map(([c,l])=>`<option value="${c}" ${c===r.code?"selected":""}>${l}</option>`).join("")}
+      </select></td>
+      <td class="amount ${r.amount>=0?'income':'expense'}"><input type="number" step="0.01" class="f-amount" value="${r.amount.toFixed(2)}" style="width:100px;"></td>
+    </tr>`;
+  });
+  html += `</tbody></table>`;
+  host.innerHTML = html;
+
+  // wire up editable cells
+  host.querySelectorAll("tr[data-id]").forEach(tr=>{
+    const id = tr.dataset.id;
+    const row = rows.find(r=>r.id===id);
+    tr.querySelector(".f-include").addEventListener("change", e=>{ row.include = e.target.checked; renderTable(); });
+    tr.querySelector(".f-date").addEventListener("change", e=>{
+      const parsed = parseUKDate(e.target.value.trim());
+      if(parsed){ row.date = parsed.uk; row.dateIso = parsed.iso; } else { row.date = e.target.value; }
+    });
+    tr.querySelector(".f-desc").addEventListener("change", e=>{ row.description = e.target.value; });
+    tr.querySelector(".f-payee").addEventListener("change", e=>{ row.payee = e.target.value; });
+    tr.querySelector(".f-ref").addEventListener("change", e=>{ row.reference = e.target.value; });
+    tr.querySelector(".f-code").addEventListener("change", e=>{ row.code = e.target.value; row.flagged=false; renderTable(); });
+    tr.querySelector(".f-amount").addEventListener("change", e=>{ row.amount = parseFloat(e.target.value)||0; renderTable(); });
+  });
+
+  // summary
+  const totals = {};
+  ACCOUNTS.forEach(([c])=> totals[c]=0);
+  rows.filter(r=>r.include).forEach(r=> totals[r.code] = (totals[r.code]||0) + r.amount);
+  summaryGrid.style.display = "grid";
+  summaryGrid.innerHTML = ACCOUNTS.filter(([c])=>Math.abs(totals[c])>0.001).map(([c,l])=>`
+    <div class="summaryCell">
+      <div class="code">${l}</div>
+      <div class="val">£${totals[c].toFixed(2)}</div>
+    </div>
+  `).join("") || `<div class="summaryCell"><div class="code">No coded totals yet</div></div>`;
+
+  exportBtn.disabled = rows.filter(r=>r.include).length === 0;
+}
+
+function updateFilename(){
+  const input = document.getElementById("fnameOut");
+  const safeName = (clientName || "Client").replace(/^Mr[s.]?\s+|^Mrs\s+|^Ms\s+/i,"").trim().replace(/[^a-zA-Z0-9]+/g,"_").replace(/^_+|_+$/g,"");
+  const dateStr = latestDate ? latestDate.iso.split("-").reverse().join("-") : "";
+  input.value = `${safeName || "Client"}_MTD_${dateStr || "date"}.csv`;
+}
+
+// ---------- CSV export ----------
+function csvEscape(v){
+  const s = String(v ?? "");
+  if(/[",\n]/.test(s)) return '"' + s.replace(/"/g,'""') + '"';
+  return s;
+}
+
+function exportCsv(){
+  const included = rows.filter(r=>r.include);
+  const header = ["*Date","*Amount","Payee","Description","*TaxType","Reference","*AccountCode"];
+  const lines = [header.join(",")];
+  included.forEach(r=>{
+    lines.push([
+      csvEscape(r.date),
+      csvEscape(r.amount.toFixed(2)),
+      csvEscape(r.payee),
+      csvEscape(r.description),
+      "No VAT",
+      csvEscape(r.reference),
+      csvEscape(r.code)
+    ].join(","));
+  });
+  const blob = new Blob([lines.join("\n")], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = document.getElementById("fnameOut").value || "xero_bank_import.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- wiring ----------
+const dropEl = document.getElementById("drop");
+const fileInput = document.getElementById("fileInput");
+dropEl.addEventListener("click", ()=>fileInput.click());
+fileInput.addEventListener("change", e=>handleFiles(e.target.files));
+["dragenter","dragover"].forEach(ev=>dropEl.addEventListener(ev, e=>{ e.preventDefault(); dropEl.classList.add("drag"); }));
+["dragleave","drop"].forEach(ev=>dropEl.addEventListener(ev, e=>{ e.preventDefault(); dropEl.classList.remove("drag"); }));
+dropEl.addEventListener("drop", e=>{ if(e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+
+document.getElementById("addRowBtn").addEventListener("click", ()=>{
+  const today = new Date();
+  const iso = today.toISOString().slice(0,10);
+  const uk = iso.split("-").reverse().join("/");
+  rows.push({id:uid(), dateIso:iso, date:uk, description:"", payee:"", reference:"", amount:0, code:"470", flagged:false, include:true, source:"manual"});
+  renderTable();
+});
+document.getElementById("clearAllBtn").addEventListener("click", ()=>{
+  rows = []; files = []; seenKeys = new Set(); clientName=""; latestDate=null;
+  renderFileList(); renderTable(); updateFilename();
+});
+document.getElementById("exportBtn").addEventListener("click", exportCsv);
+document.getElementById("fnameOut").addEventListener("focus", e=>e.target.select());
+
+renderTable();
+updateFilename();
+</script>
+</body>
+</html>
